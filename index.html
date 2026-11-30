@@ -297,6 +297,12 @@ nav.pnav{display:none} .planmode nav.pnav{display:block}
 .teamname b{font-family:var(--display);font-size:24px;text-transform:uppercase;letter-spacing:.4px}
 .teamname small{font-size:12px;color:var(--muted)}
 .branded .brand h1{display:none} .branded .teamname{display:flex}
+.teamlogo{width:40px;height:40px;border-radius:10px;object-fit:contain;background:#fff;flex:none}
+.haslogo .brand svg{display:none}
+.logobox{display:flex;align-items:center;gap:12px}
+.logobox .lg{width:64px;height:64px;border-radius:14px;background:#fff;display:grid;place-items:center;overflow:hidden;flex:none;border:1px solid var(--line)}
+.logobox .lg img{width:100%;height:100%;object-fit:contain}
+.logobox .lg span{color:#999;font-size:12px;text-align:center}
 .segbar.sub{margin-top:-4px} .segbar.sub button{padding:8px}
 .optbtn{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink);font:inherit;cursor:pointer}
 .optbtn span{color:var(--muted);font-size:14px} .optbtn.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--card))}
@@ -534,6 +540,7 @@ nav.nav button[aria-current="page"]{color:var(--accent)}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="var(--accent)"/><path d="M9 25l8-8 8 8" fill="none" stroke="var(--accent-ink)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 17l8-8 8 8" fill="none" stroke="var(--accent-ink)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/></svg>
+      <img id="teamLogo" class="teamlogo" alt="" hidden>
       <h1>Impulso</h1>
       <span class="teamname"><b id="teamName"></b><small>con Impulso</small></span>
     </div>
@@ -2176,6 +2183,9 @@ function bindCuotasPanel(root){
 function teamIdentityHTML(g){
   const c=GCFG(g), gym=(GRUPOS_DEF[g]||{}).tipo==="gym", mt=c.montos||{socio:25000,nosocio:40000};
   return `<section class="group"><h3>Identidad de ${esc(c.nombre||g)}</h3><p class="hint">Así ven la app ${gym?"tus socios":"tus jugadoras"}: con este nombre y color.</p>
+    <div class="logobox"><div class="lg">${c.logo&&MEDIA_BASE?`<img src="${esc(MEDIA_BASE+c.logo)}" alt="Logo de ${esc(c.nombre||g)}">`:`<span>Sin logo</span>`}</div>
+      <div class="stack" style="gap:6px;flex:1"><label class="pill ghost sm" style="justify-content:center;position:relative">${c.logo?"Cambiar logo":"Subir logo"}<input id="tmLogo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="position:absolute;inset:0;opacity:0" aria-label="Elegir logo"></label>
+      ${c.logo?`<button class="del" id="tmLogoX" style="align-self:flex-start">Quitar logo</button>`:""}<small class="hint">PNG o JPG cuadrado, idealmente con fondo transparente.</small></div></div>
     <label class="f">Nombre<input id="tmN" value="${esc(c.nombre||"")}" placeholder="${gym?"LiberGym":"Ej.: Libertad Básquet Femenino"}"></label>
     <div class="swatches" role="radiogroup" aria-label="Color">${TEAM_COLORS.map(([n,col])=>`<button class="sw ${String(c.color||"#F0643C").toLowerCase()===col.toLowerCase()?"on":""}" data-col="${col}" style="--c:${col}" aria-label="${n}" title="${n}"></button>`).join("")}</div>
     ${gym && CUOTAS_ON?`<label class="f">Link de pago de Mercado Pago<input id="tmL" type="url" inputmode="url" value="${esc(c.link_mp||"")}" placeholder="https://mpago.la/…"></label>
@@ -2186,6 +2196,13 @@ function teamIdentityHTML(g){
 function bindTeamIdentity(root, g){
   let col=GCFG(g).color||"#F0643C";
   root.querySelectorAll("[data-col]").forEach(b=>b.onclick=()=>{ col=b.dataset.col; root.querySelectorAll("[data-col]").forEach(x=>x.classList.toggle("on",x===b)); });
+  const saveG=async data=>{ const {error}=await SB.from("grupos").upsert({id:g, data, updated_at:new Date().toISOString()}); if(error) throw error; GR.list[g]=data; };
+  const lf=root.querySelector("#tmLogo"); if(lf) lf.onchange=async e=>{ const f=e.target.files[0]; if(!f) return;
+    if(f.size>3*1024*1024){ toast("El logo tiene que pesar menos de 3 MB"); return; }
+    try{ toast("Subiendo logo…"); const ext=(f.type.split("/")[1]||"png").replace("jpeg","jpg").replace("svg+xml","svg"), path=`grupos/${g}-${newId()}.${ext}`;
+      const {error}=await SB.storage.from("media").upload(path, f, {contentType:f.type, upsert:false}); if(error) throw error;
+      await saveG(Object.assign({}, GR.list[g]||{}, {logo:path})); toast("Logo guardado"); renderAll(); }catch(err){ toast("No se pudo subir el logo"); } };
+  const lx=root.querySelector("#tmLogoX"); if(lx) lx.onclick=twoTap(lx,"¿Quitar?",async()=>{ try{ const d=Object.assign({}, GR.list[g]||{}); delete d.logo; await saveG(d); toast("Logo quitado"); renderAll(); }catch(err){ toast("No se pudo quitar"); } });
   const ok=root.querySelector("#tmOk"); if(!ok) return;
   ok.onclick=async()=>{
     const data=Object.assign({}, GR.list[g]||{}, {nombre:root.querySelector("#tmN").value.trim(), color:col});
@@ -2576,6 +2593,8 @@ $("#fbBtn").onclick=openFeedback;
 const _renderAll=renderAll; renderAll=function(){ const pm=planMode(), g=myGrupo(), T=TEAM(), br=pm||!!g; document.body.classList.toggle("planmode", pm); document.body.classList.toggle("branded", br);
   if(br && T.color) document.documentElement.style.setProperty("--accent", T.color); else document.documentElement.style.removeProperty("--accent");
   const tn=document.getElementById("teamName"); if(tn) tn.textContent=br?(T.nombre||"Mi equipo"):"";
+  const tl=document.getElementById("teamLogo"), lg=br && T.logo && MEDIA_BASE ? MEDIA_BASE+T.logo : "";
+  if(tl){ if(lg){ if(tl.getAttribute("src")!==lg) tl.src=lg; tl.hidden=false; } else tl.hidden=true; } document.body.classList.toggle("haslogo", !!lg);
   const jb=document.querySelector('[data-ptab="juego"]'); if(jb) jb.hidden = g!=="libertad";
   if(ui.ptab==="juego" && g!=="libertad") ui.ptab="plan";
   _renderAll(); fbCount(); fabState();
