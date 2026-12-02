@@ -2352,7 +2352,7 @@ function openResponder(c){
 }
 function planStatus(id){
   const P=PL.all[id]; if(!P || !(P.sesiones||[]).length) return `<span class="hint">Sin plan asignado</span>`;
-  return P.lesion&&P.lesion.activa ? `<span class="warn">Lesionada · trabajo adaptado</span>` : `<span class="ok">Plan: ${(P.sesiones||[]).length} ${(P.sesiones||[]).length===1?"sesión":"sesiones"}</span>`;
+  return P.lesion&&P.lesion.activa ? `<span class="warn">Con lesión · trabajo adaptado</span>` : `<span class="ok">Plan: ${(P.sesiones||[]).length} ${(P.sesiones||[]).length===1?"sesión":"sesiones"}</span>`;
 }
 function playerPlanHTML(id){
   const P=PL.all[id], q=PL.consultas.filter(c=>c.player_id===id);
@@ -2382,7 +2382,8 @@ function openPlanEditor(id, draft){
   const pl=team.players[id]||{};
   openSheet({title:`Plan · ${pName(pl)}`, footer:`<button class="pill ghost" id="peNo">Cancelar</button><button class="pill accent" id="peOk">Guardar</button>`, render:B=>{
     const draw=()=>{
-      B.innerHTML=`<label class="tgl"><input type="checkbox" id="peL" ${P.lesion.activa?"checked":""}><span><b>Lesionada · trabajo adaptado</b><small>Le aparece un aviso arriba de su plan.</small></span></label>
+      B.innerHTML=`<label class="pill ghost sm" style="justify-content:center;position:relative">📄 Cargar plan desde archivo<input id="peFile" type="file" accept=".json,application/json" style="position:absolute;inset:0;opacity:0" aria-label="Elegir archivo de plan"></label>
+        <label class="tgl"><input type="checkbox" id="peL" ${P.lesion.activa?"checked":""}><span><b>Con lesión · trabajo adaptado</b><small>Le aparece un aviso arriba de su plan.</small></span></label>
         ${P.lesion.activa?`<label class="f">Qué tiene y qué cuidar<textarea id="peLN" rows="2" placeholder="Ej.: esguince tobillo derecho. Sin saltos ni cambios de dirección por 2 semanas.">${esc(P.lesion.nota||"")}</textarea></label>`:""}
         <label class="f">Indicación general <span class="hint">(opcional)</span><textarea id="peN" rows="2" placeholder="Ej.: priorizá la técnica; si algo duele, pará y consultá.">${esc(P.nota||"")}</textarea></label>
         ${P.sesiones.map((s,i)=>`<section class="group pses">
@@ -2404,6 +2405,14 @@ function openPlanEditor(id, draft){
         ${PL.all[id]?`<button class="del" id="peDel" style="align-self:center">Quitar el plan (vuelve a la app común)</button>`:""}`;
       const at=s=>s.split(".").map(Number), it=d=>{ const [i,j]=at(d); return P.sesiones[i].items[j]; };
       $("#peL").onchange=e=>{ P.lesion.activa=e.target.checked; draw(); };
+      $("#peFile").onchange=async e=>{ const f=e.target.files[0]; if(!f) return;
+        try{ let d=JSON.parse(await f.text()); if(d.plan) d=d.plan;
+          if(!Array.isArray(d.sesiones) || !d.sesiones.length) throw new Error("sin sesiones");
+          P.sesiones=d.sesiones.map(x=>({id:newId(), nombre:String(x.nombre||"Sesión"), dia:+x.dia||null, cat:x.cat||["F"],
+            items:(x.items||[]).map(i=>({n:String(i.n||""), s:+i.s||3, t:!!i.t, r:i.t?null:(i.r!=null?String(i.r):""), seg:+i.seg||30, desc:+i.desc||null, nota:String(i.nota||"")})).filter(i=>i.n)}));
+          if(d.nota!=null) P.nota=String(d.nota);
+          draw(); toast(`Plan cargado: ${P.sesiones.length} sesiones. Revisalo y tocá Guardar.`); }
+        catch(err){ toast("Ese archivo no es un plan válido"); } };
       const ln=$("#peLN"); if(ln) ln.oninput=e=>P.lesion.nota=e.target.value;
       $("#peN").oninput=e=>P.nota=e.target.value;
       B.querySelectorAll("[data-sn]").forEach(x=>x.oninput=e=>P.sesiones[+x.dataset.sn].nombre=e.target.value);
